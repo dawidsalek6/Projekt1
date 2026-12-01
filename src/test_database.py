@@ -187,7 +187,7 @@ def test_parametryzowane_wyszukiwanie_cwiczen():
         pass
 
 
-def test_raport_join_group_by_having():
+def test_raport_tonaz():
     repository = RepozytoriumSesjiTreningowych(_memory_database())
     repository.zapisz(WorkoutSessionManager(1, "2026-11-10", [
         StrengthExercise(1, "Przysiad", 3, 8, 80),
@@ -211,7 +211,6 @@ def test_rollback_calej_sesji_po_bledzie_check():
         StrengthExercise(1, "Przysiad", 3, 8, 80),
     ])
     repository.zapisz(original)
-    # Ograniczenie CHECK/trigger odrzuca ostatnie ćwiczenie po pierwszym INSERT-zie.
     # Transakcja ma odtworzyć także poprzednią wersję sesji.
     invalid_update = WorkoutSessionManager(1, "2026-11-11", [
         StrengthExercise(2, "Martwy ciąg", 3, 5, 100),
@@ -236,7 +235,7 @@ def run_tests() -> None:
         test_pelna_baza,
         test_migracja_bez_duplikatow_csv_json,
         test_parametryzowane_wyszukiwanie_cwiczen,
-        test_raport_join_group_by_having,
+        test_raport_tonaz,
         test_rollback_calej_sesji_po_bledzie_check,
     ]
     for number, test in enumerate(tests, 1):

@@ -99,6 +99,34 @@ def wyswietl_raport_tonazu():
         )
 
 
+def wyswietl_treningi_powyzej_2000kg():
+    print("\nSESJE Z TONAZEM POWYŻEJ 2000 KG")
+    sesje = RepozytoriumSesjiTreningowych().pobierz_treningi_z_tonazem_powyzej_2000kg()
+    if not sesje:
+        print("Brak sesji z tonażem powyżej 2000 kg.")
+        return
+    for sesja in sesje:
+        print(
+            f"Sesja #{sesja['session_id']} | {sesja['data']} | "
+            f"{sesja['liczba_cwiczen']} ćwiczeń siłowych | "
+            f"tonaż: {sesja['tonaz_kg']:.1f} kg"
+        )
+
+
+def wyswietl_zestawy_z_wiecej_niz_3_cwiczeniami():
+    print("\nSESJE Z WIĘCEJ NIŻ 3 ĆWICZENIAMI")
+    sesje = RepozytoriumSesjiTreningowych().pobierz_zestawy_z_wiecej_niz_3_cwiczeniami()
+    if not sesje:
+        print("Brak sesji zawierających więcej niż 3 ćwiczenia.")
+        return
+    for sesja in sesje:
+        print(
+            f"Sesja #{sesja['session_id']} | {sesja['data']} | "
+            f"{sesja['liczba_cwiczen']} ćwiczeń | "
+            f"tonaż: {sesja['tonaz_kg']:.1f} kg"
+        )
+
+
 def dodaj_wpis_makroskladnikow():
     print("\nREJESTRACJA MAKROSKŁADNIKÓW")
 

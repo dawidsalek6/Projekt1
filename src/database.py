@@ -495,21 +495,6 @@ class RepozytoriumSesjiTreningowych:
                 sql, ("strength", 2000)
             ).fetchall()]
 
-    def pobierz_zestawy_z_wiecej_niz_3_cwiczeniami(self) -> list[dict[str, Any]]:
-        """Zwraca sesje treningowe zawierające więcej niż trzy ćwiczenia."""
-        sql = """SELECT s.session_id, s.date_str AS data,
-                         COUNT(e.exercise_id) AS liczba_cwiczen,
-                         COALESCE(SUM(CASE WHEN e.exercise_type = 'strength'
-                                           THEN e.sets * e.reps * e.weight_kg
-                                           ELSE 0 END), 0) AS tonaz_kg
-                  FROM workout_sessions AS s
-                  LEFT JOIN exercises AS e ON e.session_id = s.session_id
-                  GROUP BY s.session_id, s.date_str
-                  HAVING COUNT(e.exercise_id) > ?
-                  ORDER BY liczba_cwiczen DESC, s.date_str ASC"""
-        with self.baza.polaczenie() as polaczenie:
-            return [dict(wiersz) for wiersz in polaczenie.execute(sql, (3,)).fetchall()]
-
     def nastepne_id_cwiczenia(self) -> int:
         with self.baza.polaczenie() as polaczenie:
             return int(polaczenie.execute(
@@ -587,10 +572,4 @@ if __name__ == "__main__":
     else:
         print("Brak pasujących sesji.")
 
-    print("\nSESJE Z WIĘCEJ NIŻ 3 ĆWICZENIAMI")
-    zestawy_z_wieloma_cwiczeniami = repozytorium.pobierz_zestawy_z_wiecej_niz_3_cwiczeniami()
-    if zestawy_z_wieloma_cwiczeniami:
-        for zestaw in zestawy_z_wieloma_cwiczeniami:
-            print(zestaw)
-    else:
-        print("Brak pasujących sesji.")
+
