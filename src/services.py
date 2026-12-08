@@ -2,6 +2,7 @@ import csv
 import os
 import time
 from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from data import TRENINGI, MAKROSKLADNIKI, PRZERWY, AKTYWNY_STOPER
 from models import StrengthExercise
@@ -14,6 +15,9 @@ from storage import (
     wczytaj_profil_json,
 )
 
+if TYPE_CHECKING:
+    from pipeline import SessionLogger
+
 
 def pobierz_date():
     while True:
@@ -24,18 +28,41 @@ def pobierz_date():
             print("Niepoprawna data. Wpisz ją w formacie RRRR-MM-DD, np. 2026-10-27.")
 
 
-def dodaj_wpis_treningowy():
+def dodaj_wpis_treningowy(session_logger: "SessionLogger | None" = None):
     print("\nREJESTRACJA TRENINGU SIŁOWEGO")
 
     data_wpisu = pobierz_date().isoformat()
     cwiczenie = getNonEmptyString("Nazwa ćwiczenia: ").capitalize()
     serie = getIntInput("Liczba serii: ", min_val=1, max_val=100)
     powtorzenia = getIntInput(
-        "Liczba powtórzeń w serii: ", min_val=1, max_val=200
+        "Liczba powtórzeń w serii: ",
+        min_val=0 if session_logger is not None else 1,
+        max_val=200,
     )
-    ciezar = getFloatInput("Ciężar (kg): ", min_val=0.0, max_val=1000.0)
+    ciezar = getFloatInput(
+        "Ciężar (kg): ",
+        min_val=-1000.0 if session_logger is not None else 0.0,
+        max_val=1000.0,
+    )
 
     objetosc = serie * powtorzenia * ciezar
+
+    if session_logger is not None:
+        przyjeto = session_logger.submit_set(
+            name=cwiczenie,
+            sets=serie,
+            reps=powtorzenia,
+            weight_kg=ciezar,
+            date_str=data_wpisu,
+        )
+        if przyjeto:
+            print(
+                f"Przyjęto serię do walidacji i zapisu w tle: {cwiczenie} | {data_wpisu} | "
+                f"{serie}x{powtorzenia}, {ciezar} kg | objętość: {objetosc:.1f} kg"
+            )
+        else:
+            print("Nie przyjęto serii do potoku. Sprawdź alert w menu głównym.")
+        return
 
     session_repository = RepozytoriumSesjiTreningowych()
     nastepne_id = session_repository.nastepne_id_cwiczenia()

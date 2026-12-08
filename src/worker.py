@@ -6,12 +6,13 @@ import math
 import queue
 import threading
 import time
+from collections.abc import Callable
 
 
 class IntervalTimerWorker:
 
 
-    def __init__(self) -> None:
+    def __init__(self, on_completed: Callable[[], bool] | None = None) -> None:
         self._lock = threading.Lock()
         self._alerts: queue.Queue[str] = queue.Queue()
         self._thread: threading.Thread | None = None
@@ -19,6 +20,7 @@ class IntervalTimerWorker:
         self._remaining_seconds = 0
         self._status = "Bezczynny"
         self._shutdown = False
+        self._on_completed = on_completed
 
     def start(self, seconds: int) -> None:
 
@@ -63,10 +65,18 @@ class IntervalTimerWorker:
                 self._remaining_seconds = remaining
 
             if remaining == 0:
+                completed = False
                 with self._lock:
                     if self._cancel_event is cancel_event:
                         self._status = "Zakończony"
                         self._alerts.put("Przerwa zakończona. Możesz wykonać następną serię.")
+                        completed = True
+                if completed and self._on_completed is not None:
+                    try:
+                        if not self._on_completed():
+                            self._alerts.put("Nie udało się przekazać zdarzenia stopera do potoku.")
+                    except Exception as error:
+                        self._alerts.put(f"Błąd przekazywania zdarzenia stopera: {error}")
                 return
 
             if cancel_event.wait(timeout=min(0.1, remaining)):

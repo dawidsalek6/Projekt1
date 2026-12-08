@@ -240,4 +240,74 @@ Wszystkie 9 testów bazy danych zakończyło się powodzeniem. Prezentacja
 zapowiada ponadto kontrolę ustną i Live-Patching; są to czynności wykonywane
 na stanowisku podczas zajęć i nie są częścią automatycznego testu repozytorium.
 
+---
+
+## 8. Zadanie 5.2 — potok producent-konsument FitTrack Pro (zespół 2)
+
+Rozszerzenie wykorzystuje istniejący `IntervalTimerWorker` i tabelę `exercises`.
+Nie tworzy osobnego magazynu treningów. Zdarzenia z CLI i koniec odliczania
+stopera są przekazywane do jednego konsumenta `SessionLogger` przez ograniczoną
+kolejkę `Queue(maxsize=20)`.
+
+```mermaid
+flowchart LR
+    CLI[CLI: rejestracja serii] --> Q[Queue maxsize=20]
+    Timer[IntervalTimerWorker: koniec przerwy] --> Q
+    Q --> Logger[SessionLogger: walidacja i konsument]
+    Logger -->|serie, paczki executemany| DB[(SQLite: exercises)]
+    Logger --> Alerts[Queue alertów]
+    CLI -->|bilans| Logger
+```
+
+### Producenci, walidacja i odporność
+
+Opcja 1 menu publikuje serię metodą `SessionLogger.submit_set()`. Po końcu
+odliczania `IntervalTimerWorker` wywołuje `submit_timer_completed()` z własnego
+wątku. Oba rodzaje zdarzeń trafiają do tej samej kolejki. Zdarzenie stopera
+zostaje obsłużone jako sygnał końca przerwy; do `exercises` zapisywane są
+wyłącznie serie treningowe.
+
+Kolejka ma ograniczoną pojemność. `submit_set()` i `submit_timer_completed()`
+obsługują `queue.Full`, zwracają niepowodzenie i odkładają komunikat do kolejki
+alertów. Konsument sprawdza każdą serię osobno: nazwa i data muszą być poprawne,
+liczba serii i powtórzeń dodatnia, a ciężar nieujemny i skończony. Niepoprawny
+wpis, w tym ujemny ciężar lub zero powtórzeń, zwiększa licznik błędów i trafia
+do alertów; wyjątek przy pojedynczym zdarzeniu nie kończy pracy konsumenta.
+`task_done()` jest wywoływane w `finally`, również dla wartownika.
+
+### Zapis do SQLite i zamykanie
+
+Wątek `SessionLogger` sam otwiera połączenie SQLite z `timeout=5.0`, włącza
+klucze obce i tryb WAL. Serie gromadzone są w paczce (domyślnie 10 wpisów),
+która jest zapisywana pojedynczą transakcją `with connection:` i
+`executemany()`. Mniejsza paczka jest zapisywana po chwili bezczynności albo
+przed zamknięciem.
+
+Zamykanie odbywa się od producentów do konsumenta: najpierw `timer_worker.stop()`
+zatrzymuje producenta stopera, następnie `SessionLogger.shutdown()` dodaje
+unikalny wartownik `_STOP` na koniec kolejki, czeka przez `Queue.join()` na
+obsłużenie wszystkich elementów i dołącza wątek zapisujący. CLI udostępnia
+opcję 15 z bilansem zgłoszonych, zapisanych, odrzuconych i oczekujących serii
+oraz liczbą zdarzeń stopera.
+
+### Autotesty bramki
+
+Skrypty uruchamia się z katalogu `src`:
+
+```text
+python test_worker.py
+python test_pipeline.py
+```
+
+`test_worker.py` przechodzi 4 testy: start wątku, alert po końcu przerwy,
+równoczesny odczyt stanu oraz wygaszenie długiego interwału. `test_pipeline.py`
+przechodzi 3 testy: współpracę CLI i stopera oraz bilans wierszy w bazie,
+odrzucanie błędnych serii z alertem i dalszą pracę konsumenta, a także pełną
+kolejkę i opróżnienie bufora podczas zamykania. `test_database.py` przechodzi
+9 testów regresji.
+
+Uruchomienie starszego `test_manager.py` kończy się błędem importu jeszcze przed
+testami, ponieważ skrypt importuje `BodyweightExercise`, której nie ma w
+aktualnym `models.py`. Ten skrypt nie jest częścią bramki potoku.
+
 

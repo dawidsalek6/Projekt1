@@ -1,6 +1,8 @@
 from validators import getIntInput, getFloatInput, getNonEmptyString
 from database import inicjalizuj_baze
 from worker import IntervalTimerWorker
+from pipeline import SessionLogger
+from database import DOMYSLNA_SCIEZKA_BAZY
 from services import (
     dodaj_wpis_treningowy,
     dodaj_wpis_makroskladnikow,
@@ -33,14 +35,19 @@ def print_menu():
     print("12. Uruchom stoper przerwy w tle")
     print("13. Sprawdź pozostały czas stopera")
     print("14. Przerwij odliczanie stopera")
+    print("15. Pokaż bilans potoku zapisu")
     print("0. Wyjście z programu")
     print("-" * 50)
 
 
-def handle_menu_choice(choice: int, timer_worker: IntervalTimerWorker | None = None) -> bool:
+def handle_menu_choice(
+    choice: int,
+    timer_worker: IntervalTimerWorker | None = None,
+    session_logger: SessionLogger | None = None,
+) -> bool:
     match choice:
         case 1:
-            dodaj_wpis_treningowy()
+            dodaj_wpis_treningowy(session_logger)
         case 2:
             dodaj_wpis_makroskladnikow()
         case 3:
@@ -83,27 +90,45 @@ def handle_menu_choice(choice: int, timer_worker: IntervalTimerWorker | None = N
                     print("Odliczanie przerwano.")
                 else:
                     print("Stoper nie odlicza czasu.")
+        case 15:
+            if session_logger is not None:
+                bilans = session_logger.snapshot()
+                print(
+                    "\nBILANS POTOKU: "
+                    f"zgłoszone={bilans['zgloszone']}, zapisane={bilans['zapisane']}, "
+                    f"odrzucone={bilans['odrzucone']}, oczekujące={bilans['oczekujace']}"
+                )
+                print(
+                    f"Zdarzenia stopera: {bilans['zdarzenia_stopera']} | "
+                    f"błędy: {bilans['bledy']} | aktywny: "
+                    f"{'tak' if session_logger.is_alive() else 'nie'}"
+                )
         case 0:
             print("Dziękujemy za skorzystanie z programu! Do zobaczenia.")
             return False
         case _:
-            print("Nieprawidłowa opcja! Wybierz cyfrę z zakresu 0-14.")
+            print("Nieprawidłowa opcja! Wybierz cyfrę z zakresu 0-15.")
     return True
 
 
 def main():
     inicjalizuj_baze()
-    timer_worker = IntervalTimerWorker()
+    session_logger = SessionLogger(DOMYSLNA_SCIEZKA_BAZY)
+    session_logger.start()
+    timer_worker = IntervalTimerWorker(on_completed=session_logger.submit_timer_completed)
     running = True
     try:
         while running:
             for alert in timer_worker.drain_alerts():
                 print(f"\nPOWIADOMIENIE: {alert}")
+            for alert in session_logger.drain_alerts():
+                print(f"\nALERT POTOKU: {alert}")
             print_menu()
-            user_choice = getIntInput("Wybierz opcję [0-14]: ", min_val=0, max_val=14)
-            running = handle_menu_choice(user_choice, timer_worker)
+            user_choice = getIntInput("Wybierz opcję [0-15]: ", min_val=0, max_val=15)
+            running = handle_menu_choice(user_choice, timer_worker, session_logger)
     finally:
         timer_worker.stop()
+        session_logger.shutdown()
 
 
 if __name__ == "__main__":

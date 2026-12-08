@@ -52,7 +52,7 @@ class IntervalTimerWorkerTests(unittest.TestCase):
                         errors.append(f"Nieznany status: {status!r}")
                     if not isinstance(remaining, int) or remaining < 0:
                         errors.append(f"Niepoprawny czas: {remaining!r}")
-            except BaseException as error:
+            except Exception as error:
                 errors.append(repr(error))
 
         readers = [threading.Thread(target=read_state) for _ in range(8)]
