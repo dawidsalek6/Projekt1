@@ -178,7 +178,6 @@ def test_parametryzowane_wyszukiwanie_cwiczen():
     results = repository.wyszukaj_cwiczenia("Przys", "2026-11-01", "2026-11-15", 70)
     assert len(results) == 1
     assert results[0]["cwiczenie"] == "Przysiad"
-    # Tekst próbujący zmienić warunek SQL pozostaje zwykłą wartością parametru.
     assert repository.wyszukaj_cwiczenia("%' OR 1=1 --") == []
     try:
         repository.wyszukaj_cwiczenia(sortuj_po="name; DROP TABLE exercises")
@@ -211,7 +210,6 @@ def test_rollback_calej_sesji_po_bledzie_check():
         StrengthExercise(1, "Przysiad", 3, 8, 80),
     ])
     repository.zapisz(original)
-    # Transakcja ma odtworzyć także poprzednią wersję sesji.
     invalid_update = WorkoutSessionManager(1, "2026-11-11", [
         StrengthExercise(2, "Martwy ciąg", 3, 5, 100),
         StrengthExercise(3, "Wyciskanie", 3, 8, 1001),

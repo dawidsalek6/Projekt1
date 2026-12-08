@@ -2,10 +2,7 @@ from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Self
 
 
-# stworzenie abstrakcyjnej klasy
 class Exercise(ABC):
-    #Abstrakcyjny kontrakt wspólny dla ćwiczeń treningowych.
-
     __slots__ = ("_exercise_id", "name")
     type_tag: ClassVar[str]
 
@@ -101,7 +98,6 @@ class StrengthExercise(Exercise):
             raise ValueError("Obciążenie nie może być ujemne.")
         self._load_kg = round(float(value), 2)
 
-    # inmplementacja abstrakcyjnej metody
     def calculate_burn_kcal(self, user_weight_kg: float) -> float:
         if user_weight_kg <= 0:
             raise ValueError("Masa użytkownika musi być większa od 0 kg.")

@@ -129,7 +129,6 @@ def run_tests() -> None:
     print(f"\nWszystkie {len(tests)} testów zakończone powodzeniem!")
 
 
-#
 if __name__ == "__main__":
     run_tests()
 
