@@ -59,12 +59,13 @@ classDiagram
 | Moduł lub plik | Odpowiedzialność |
 | --- | --- |
 | `main.py` | Pętla programu, menu i przekazywanie wyboru do funkcji usługowych. |
-| `services.py` | Rejestracja treningów i posiłków, stoper oraz podsumowania dnia i tygodnia. Rejestrowane ćwiczenia siłowe trafiają do CSV i do menedżera sesji JSON. |
+| `services.py` | Rejestracja treningów i posiłków oraz podsumowania dnia i tygodnia, w tym ukończonych przerw zapisanych w SQLite. |
 | `models.py` | Abstrakcyjna klasa `Exercise`, podklasy `StrengthExercise` i `CardioExercise` oraz `WorkoutSessionManager`. Zawiera reguły walidacji, obliczenia, dyskryminator typów i fabrykę odczytu. |
 | `database.py` | Schemat SQLite, połączenia z aktywnymi kluczami obcymi, repozytorium sesji i ćwiczeń oraz migracja danych. |
 | `storage.py` | Adapter utrzymujący dotychczasowe API funkcji odczytu i zapisu dla usług CLI. |
 | `validators.py` | Walidacja liczb i niepustych napisów wpisywanych w konsoli. |
-| `data.py` | Dane przykładowe oraz stan stopera w bieżącej sesji programu. |
+| `data.py` | Dane przykładowe aplikacji. |
+| `worker.py` | Odliczanie przerwy w tle, informacja o pozostałym czasie i kolejka ukończonych odliczań. |
 | `test_manager.py` | Testy kontraktu abstrakcyjnego, podklas, menedżera, JSON, repozytorium i wartości brzegowych. |
 | `data/workouts.csv`, `data/nutrition.csv` | Pliki źródłowe z poprzedniej wersji, jednorazowo importowane do SQLite. |
 | `data/user_profile.json` | Źródło jednorazowego importu profilu i dziennych celów. |
@@ -172,6 +173,7 @@ Schemat relacyjny obejmuje:
 | `exercises` | `exercise_id` — klucz główny; `session_id` — klucz obcy do sesji z `ON DELETE CASCADE` | Ćwiczenia siłowe i cardio, dyskryminator typu oraz pola właściwe dla podklasy. |
 | `nutrition_entries` | `nutrition_id` — klucz główny | Data posiłku, makroskładniki i kalorie. |
 | `user_profile` | `profile_id` — klucz główny ograniczony do wartości 1 | Dzienne cele żywieniowe. |
+| `rest_intervals` | `rest_id` — klucz główny | Data i długość ukończonego odliczania przerwy w sekundach. |
 | `schema_migrations` | `migration_name` — klucz główny | Oznaczenia jednorazowych importów. |
 
 Wartości użytkownika przekazywane do SQL są zawsze parametrami DB-API (`?`),
@@ -239,5 +241,26 @@ python test_database.py
 Wszystkie 9 testów bazy danych zakończyło się powodzeniem. Prezentacja
 zapowiada ponadto kontrolę ustną i Live-Patching; są to czynności wykonywane
 na stanowisku podczas zajęć i nie są częścią automatycznego testu repozytorium.
+
+### Stoper przerwy w tle
+
+Menu udostępnia jeden nieblokujący stoper. Po ukończeniu odliczania zdarzenie
+trafia do tabeli `rest_intervals` w SQLite. Przerwane odliczanie nie jest
+zapisywane. Podsumowanie dnia pokazuje każde ukończone odliczanie i sumę czasu,
+a podsumowanie tygodnia pokazuje liczbę przerw oraz ich łączny czas.
+
+### Bezpieczeństwo zapytań i analityka SQL
+
+Wartości pochodzące od użytkownika lub z plików źródłowych są przekazywane do
+`sqlite3` jako parametry `?`. Teksty SQL w repozytorium mają stałą strukturę;
+nie są budowane przez interpolację wartości. Dotyczy to również zakresu dat w
+`pobierz_statystyki_dzienne()`.
+
+Metoda `pobierz_statystyki_dzienne()` prezentuje analitykę relacyjną:
+wykorzystuje CTE z agregatami `GROUP BY`, `SUM` i `AVG`, a następnie łączy
+dzienne zestawienia treningów i posiłków przez `JOIN`. Ćwiczenia i posiłki są
+agregowane przed połączeniem, aby uniknąć zwielokrotnienia sum przy relacji
+wiele-do-wielu powstałej z łączenia obu kolekcji po dacie. Filtr dat jest
+parametryzowany.
 
 
