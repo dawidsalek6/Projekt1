@@ -1,4 +1,4 @@
-"""Autotesty współbieżnego stopera FitTrack Pro."""
+
 
 import threading
 import time

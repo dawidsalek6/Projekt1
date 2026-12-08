@@ -9,12 +9,7 @@ import time
 
 
 class IntervalTimerWorker:
-    """Odlicza przerwę w tle i publikuje powiadomienia przez kolejkę.
 
-    Każde wywołanie ``start`` rozpoczyna nowy interwał. Jeśli poprzedni
-    interwał jeszcze trwa, zostaje bezpiecznie przerwany przed uruchomieniem
-    kolejnego.
-    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -26,7 +21,7 @@ class IntervalTimerWorker:
         self._shutdown = False
 
     def start(self, seconds: int) -> None:
-        """Uruchamia lub restartuje odliczanie na podaną liczbę sekund."""
+
         if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds <= 0:
             raise ValueError("Czas interwału musi być dodatnią liczbą całkowitą.")
 
