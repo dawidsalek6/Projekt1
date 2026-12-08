@@ -1,4 +1,3 @@
-"""Potok zdarzeń treningowych i paczkowy zapis do SQLite."""
 
 from __future__ import annotations
 
@@ -16,12 +15,7 @@ _STOP = object()
 
 
 class SessionLogger:
-    """Konsument zdarzeń CLI i stopera zapisujący serie paczkami.
 
-    Wątek konsumenta sam otwiera połączenie SQLite. Zdarzenia z kolejki są
-    walidowane pojedynczo, a poprawne serie trafiają do tabeli ``exercises``
-    przez ``executemany``.
-    """
 
     def __init__(
         self,
@@ -267,7 +261,6 @@ class SessionLogger:
                 connection.close()
 
     def drain_alerts(self) -> list[str]:
-        """Zwraca alerty do wyświetlenia przez główną pętlę CLI."""
         messages: list[str] = []
         while True:
             try:
@@ -276,7 +269,6 @@ class SessionLogger:
                 return messages
 
     def snapshot(self) -> dict[str, int]:
-        """Zwraca spójny bilans: zapisane, odrzucone i oczekujące serie."""
         with self._lock:
             pending = max(0, self._offered_sets - self._saved_sets - self._rejected_sets)
             return {
@@ -293,7 +285,6 @@ class SessionLogger:
             return self._thread is not None and self._thread.is_alive()
 
     def shutdown(self) -> None:
-        """Zamyka wejście wartownikiem, zapisuje resztę paczki i dołącza wątek."""
         with self._lock:
             if self._shutdown:
                 return

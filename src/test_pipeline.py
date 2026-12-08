@@ -1,4 +1,4 @@
-"""Autotesty potoku producent-konsument FitTrack Pro."""
+
 
 import os
 import sqlite3
@@ -13,7 +13,6 @@ from worker import IntervalTimerWorker
 
 
 class PausedSessionLogger(SessionLogger):
-    """Umożliwia deterministyczne sprawdzenie ograniczonej kolejki."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -70,7 +69,6 @@ class PipelineTests(unittest.TestCase):
         timer = IntervalTimerWorker(on_completed=self.logger.submit_timer_completed)
         timer.start(1)
 
-        # Producentem CLI jest główny wątek, a zdarzenie timera publikuje worker.
         for index in range(3):
             self.assertTrue(self._submit_set(name=f"Ćwiczenie {index + 1}"))
 
