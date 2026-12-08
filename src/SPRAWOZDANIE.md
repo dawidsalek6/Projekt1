@@ -59,12 +59,13 @@ classDiagram
 | Moduł lub plik | Odpowiedzialność |
 | --- | --- |
 | `main.py` | Pętla programu, menu i przekazywanie wyboru do funkcji usługowych. |
-| `services.py` | Rejestracja treningów i posiłków, stoper oraz podsumowania dnia i tygodnia. Rejestrowane ćwiczenia siłowe trafiają do CSV i do menedżera sesji JSON. |
+| `services.py` | Rejestracja treningów i posiłków oraz podsumowania dnia i tygodnia, w tym ukończonych przerw zapisanych w SQLite. |
 | `models.py` | Abstrakcyjna klasa `Exercise`, podklasy `StrengthExercise` i `CardioExercise` oraz `WorkoutSessionManager`. Zawiera reguły walidacji, obliczenia, dyskryminator typów i fabrykę odczytu. |
 | `database.py` | Schemat SQLite, połączenia z aktywnymi kluczami obcymi, repozytorium sesji i ćwiczeń oraz migracja danych. |
 | `storage.py` | Adapter utrzymujący dotychczasowe API funkcji odczytu i zapisu dla usług CLI. |
 | `validators.py` | Walidacja liczb i niepustych napisów wpisywanych w konsoli. |
-| `data.py` | Dane przykładowe oraz stan stopera w bieżącej sesji programu. |
+| `data.py` | Dane przykładowe aplikacji. |
+| `worker.py` | Odliczanie przerwy w tle, informacja o pozostałym czasie i kolejka ukończonych odliczań. |
 | `test_manager.py` | Testy kontraktu abstrakcyjnego, podklas, menedżera, JSON, repozytorium i wartości brzegowych. |
 | `data/workouts.csv`, `data/nutrition.csv` | Pliki źródłowe z poprzedniej wersji, jednorazowo importowane do SQLite. |
 | `data/user_profile.json` | Źródło jednorazowego importu profilu i dziennych celów. |
@@ -172,6 +173,7 @@ Schemat relacyjny obejmuje:
 | `exercises` | `exercise_id` — klucz główny; `session_id` — klucz obcy do sesji z `ON DELETE CASCADE` | Ćwiczenia siłowe i cardio, dyskryminator typu oraz pola właściwe dla podklasy. |
 | `nutrition_entries` | `nutrition_id` — klucz główny | Data posiłku, makroskładniki i kalorie. |
 | `user_profile` | `profile_id` — klucz główny ograniczony do wartości 1 | Dzienne cele żywieniowe. |
+| `rest_intervals` | `rest_id` — klucz główny | Data i długość ukończonego odliczania przerwy w sekundach. |
 | `schema_migrations` | `migration_name` — klucz główny | Oznaczenia jednorazowych importów. |
 
 Wartości użytkownika przekazywane do SQL są zawsze parametrami DB-API (`?`),
@@ -240,74 +242,25 @@ Wszystkie 9 testów bazy danych zakończyło się powodzeniem. Prezentacja
 zapowiada ponadto kontrolę ustną i Live-Patching; są to czynności wykonywane
 na stanowisku podczas zajęć i nie są częścią automatycznego testu repozytorium.
 
----
+### Stoper przerwy w tle
 
-## 8. Zadanie 5.2 — potok producent-konsument FitTrack Pro (zespół 2)
+Menu udostępnia jeden nieblokujący stoper. Po ukończeniu odliczania zdarzenie
+trafia do tabeli `rest_intervals` w SQLite. Przerwane odliczanie nie jest
+zapisywane. Podsumowanie dnia pokazuje każde ukończone odliczanie i sumę czasu,
+a podsumowanie tygodnia pokazuje liczbę przerw oraz ich łączny czas.
 
-Rozszerzenie wykorzystuje istniejący `IntervalTimerWorker` i tabelę `exercises`.
-Nie tworzy osobnego magazynu treningów. Zdarzenia z CLI i koniec odliczania
-stopera są przekazywane do jednego konsumenta `SessionLogger` przez ograniczoną
-kolejkę `Queue(maxsize=20)`.
+### Bezpieczeństwo zapytań i analityka SQL
 
-```mermaid
-flowchart LR
-    CLI[CLI: rejestracja serii] --> Q[Queue maxsize=20]
-    Timer[IntervalTimerWorker: koniec przerwy] --> Q
-    Q --> Logger[SessionLogger: walidacja i konsument]
-    Logger -->|serie, paczki executemany| DB[(SQLite: exercises)]
-    Logger --> Alerts[Queue alertów]
-    CLI -->|bilans| Logger
-```
+Wartości pochodzące od użytkownika lub z plików źródłowych są przekazywane do
+`sqlite3` jako parametry `?`. Teksty SQL w repozytorium mają stałą strukturę;
+nie są budowane przez interpolację wartości. Dotyczy to również zakresu dat w
+`pobierz_statystyki_dzienne()`.
 
-### Producenci, walidacja i odporność
-
-Opcja 1 menu publikuje serię metodą `SessionLogger.submit_set()`. Po końcu
-odliczania `IntervalTimerWorker` wywołuje `submit_timer_completed()` z własnego
-wątku. Oba rodzaje zdarzeń trafiają do tej samej kolejki. Zdarzenie stopera
-zostaje obsłużone jako sygnał końca przerwy; do `exercises` zapisywane są
-wyłącznie serie treningowe.
-
-Kolejka ma ograniczoną pojemność. `submit_set()` i `submit_timer_completed()`
-obsługują `queue.Full`, zwracają niepowodzenie i odkładają komunikat do kolejki
-alertów. Konsument sprawdza każdą serię osobno: nazwa i data muszą być poprawne,
-liczba serii i powtórzeń dodatnia, a ciężar nieujemny i skończony. Niepoprawny
-wpis, w tym ujemny ciężar lub zero powtórzeń, zwiększa licznik błędów i trafia
-do alertów; wyjątek przy pojedynczym zdarzeniu nie kończy pracy konsumenta.
-`task_done()` jest wywoływane w `finally`, również dla wartownika.
-
-### Zapis do SQLite i zamykanie
-
-Wątek `SessionLogger` sam otwiera połączenie SQLite z `timeout=5.0`, włącza
-klucze obce i tryb WAL. Serie gromadzone są w paczce (domyślnie 10 wpisów),
-która jest zapisywana pojedynczą transakcją `with connection:` i
-`executemany()`. Mniejsza paczka jest zapisywana po chwili bezczynności albo
-przed zamknięciem.
-
-Zamykanie odbywa się od producentów do konsumenta: najpierw `timer_worker.stop()`
-zatrzymuje producenta stopera, następnie `SessionLogger.shutdown()` dodaje
-unikalny wartownik `_STOP` na koniec kolejki, czeka przez `Queue.join()` na
-obsłużenie wszystkich elementów i dołącza wątek zapisujący. CLI udostępnia
-opcję 15 z bilansem zgłoszonych, zapisanych, odrzuconych i oczekujących serii
-oraz liczbą zdarzeń stopera.
-
-### Autotesty bramki
-
-Skrypty uruchamia się z katalogu `src`:
-
-```text
-python test_worker.py
-python test_pipeline.py
-```
-
-`test_worker.py` przechodzi 4 testy: start wątku, alert po końcu przerwy,
-równoczesny odczyt stanu oraz wygaszenie długiego interwału. `test_pipeline.py`
-przechodzi 3 testy: współpracę CLI i stopera oraz bilans wierszy w bazie,
-odrzucanie błędnych serii z alertem i dalszą pracę konsumenta, a także pełną
-kolejkę i opróżnienie bufora podczas zamykania. `test_database.py` przechodzi
-9 testów regresji.
-
-Uruchomienie starszego `test_manager.py` kończy się błędem importu jeszcze przed
-testami, ponieważ skrypt importuje `BodyweightExercise`, której nie ma w
-aktualnym `models.py`. Ten skrypt nie jest częścią bramki potoku.
+Metoda `pobierz_statystyki_dzienne()` prezentuje analitykę relacyjną:
+wykorzystuje CTE z agregatami `GROUP BY`, `SUM` i `AVG`, a następnie łączy
+dzienne zestawienia treningów i posiłków przez `JOIN`. Ćwiczenia i posiłki są
+agregowane przed połączeniem, aby uniknąć zwielokrotnienia sum przy relacji
+wiele-do-wielu powstałej z łączenia obu kolekcji po dacie. Filtr dat jest
+parametryzowany.
 
 

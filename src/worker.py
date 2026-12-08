@@ -6,21 +6,23 @@ import math
 import queue
 import threading
 import time
+from datetime import date
 from collections.abc import Callable
 
 
 class IntervalTimerWorker:
 
 
-    def __init__(self, on_completed: Callable[[], bool] | None = None) -> None:
+    def __init__(self, on_alert: Callable[[str], None] | None = None) -> None:
         self._lock = threading.Lock()
         self._alerts: queue.Queue[str] = queue.Queue()
+        self._completed_intervals: queue.Queue[tuple[str, int]] = queue.Queue()
         self._thread: threading.Thread | None = None
         self._cancel_event: threading.Event | None = None
         self._remaining_seconds = 0
         self._status = "Bezczynny"
         self._shutdown = False
-        self._on_completed = on_completed
+        self._on_alert = on_alert
 
     def start(self, seconds: int) -> None:
 
@@ -47,15 +49,18 @@ class IntervalTimerWorker:
             self._cancel_event = anulowanie
             self._remaining_seconds = seconds
             self._status = "Odliczanie"
+            data_przerwy = date.today().isoformat()
             self._thread = threading.Thread(
                 target=self._countdown,
-                args=(seconds, anulowanie),
+                args=(seconds, anulowanie, data_przerwy),
                 name="fittrack-interval-timer",
                 daemon=False,
             )
             self._thread.start()
 
-    def _countdown(self, seconds: int, cancel_event: threading.Event) -> None:
+    def _countdown(
+        self, seconds: int, cancel_event: threading.Event, data_przerwy: str
+    ) -> None:
         deadline = time.monotonic() + seconds
         while True:
             remaining = max(0, math.ceil(deadline - time.monotonic()))
@@ -65,18 +70,17 @@ class IntervalTimerWorker:
                 self._remaining_seconds = remaining
 
             if remaining == 0:
-                completed = False
+                alert = "Przerwa zakończona. Możesz wykonać następną serię."
                 with self._lock:
                     if self._cancel_event is cancel_event:
                         self._status = "Zakończony"
-                        self._alerts.put("Przerwa zakończona. Możesz wykonać następną serię.")
-                        completed = True
-                if completed and self._on_completed is not None:
-                    try:
-                        if not self._on_completed():
-                            self._alerts.put("Nie udało się przekazać zdarzenia stopera do potoku.")
-                    except Exception as error:
-                        self._alerts.put(f"Błąd przekazywania zdarzenia stopera: {error}")
+                        self._alerts.put(alert)
+                        self._completed_intervals.put((data_przerwy, seconds))
+                        on_alert = self._on_alert
+                    else:
+                        on_alert = None
+                if on_alert is not None:
+                    on_alert(alert)
                 return
 
             if cancel_event.wait(timeout=min(0.1, remaining)):
@@ -122,6 +126,14 @@ class IntervalTimerWorker:
                 alerts.append(self._alerts.get_nowait())
             except queue.Empty:
                 return alerts
+
+    def drain_completed_intervals(self) -> list[tuple[str, int]]:
+        intervals: list[tuple[str, int]] = []
+        while True:
+            try:
+                intervals.append(self._completed_intervals.get_nowait())
+            except queue.Empty:
+                return intervals
 
     def stop(self) -> None:
         """Zamyka wątek roboczy przed zakończeniem aplikacji."""

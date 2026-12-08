@@ -66,6 +66,12 @@ CREATE TABLE IF NOT EXISTS nutrition_entries (
     kcal REAL NOT NULL CHECK (kcal >= 0)
 );
 
+CREATE TABLE IF NOT EXISTS rest_intervals (
+    rest_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_date TEXT NOT NULL,
+    duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0)
+);
+
 CREATE TABLE IF NOT EXISTS user_profile (
     profile_id INTEGER PRIMARY KEY CHECK (profile_id = 1),
     calories_goal REAL NOT NULL CHECK (calories_goal >= 0),
@@ -77,6 +83,7 @@ CREATE TABLE IF NOT EXISTS user_profile (
 CREATE INDEX IF NOT EXISTS idx_exercises_session ON exercises(session_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_date ON workout_sessions(date_str);
 CREATE INDEX IF NOT EXISTS idx_nutrition_date ON nutrition_entries(entry_date);
+CREATE INDEX IF NOT EXISTS idx_rest_intervals_date ON rest_intervals(entry_date);
 
 -- Zabezpiecza również bazy utworzone przed dodaniem ograniczenia CHECK.
 CREATE TRIGGER IF NOT EXISTS trg_exercises_strength_weight_limit_insert
@@ -429,6 +436,27 @@ class RepozytoriumSesjiTreningowych:
                 for wiersz in wiersze
             ]
 
+    def zapisz_przerwe(self, data_przerwy: str, czas_sekundy: int) -> None:
+        if not isinstance(czas_sekundy, int) or isinstance(czas_sekundy, bool) or czas_sekundy <= 0:
+            raise ValueError("Czas przerwy musi być dodatnią liczbą całkowitą.")
+        with self.baza.polaczenie() as polaczenie:
+            polaczenie.execute(
+                "INSERT INTO rest_intervals (entry_date, duration_seconds) VALUES (?, ?)",
+                (data_przerwy, czas_sekundy),
+            )
+
+    def pobierz_przerwy(self, data_od: str, data_do: str) -> list[dict[str, Any]]:
+        with self.baza.polaczenie() as polaczenie:
+            wiersze = polaczenie.execute(
+                """SELECT rest_id AS id, entry_date AS data,
+                          duration_seconds AS czas_sekundy
+                   FROM rest_intervals
+                   WHERE entry_date BETWEEN ? AND ?
+                   ORDER BY rest_id""",
+                (data_od, data_do),
+            ).fetchall()
+            return [dict(wiersz) for wiersz in wiersze]
+
     def wyszukaj_cwiczenia(
         self,
         fraza: str = "",
@@ -561,15 +589,15 @@ def pobierz_profil_uzytkownika() -> dict[str, Any]:
     }}
 
 
-if __name__ == "__main__":
-    repozytorium = RepozytoriumSesjiTreningowych()
-
-    print("SESJE Z TONAZEM POWYŻEJ 2000 KG")
-    treningi_powyzej_progu = repozytorium.pobierz_treningi_z_tonazem_powyzej_2000kg()
-    if treningi_powyzej_progu:
-        for trening in treningi_powyzej_progu:
-            print(trening)
-    else:
-        print("Brak pasujących sesji.")
+# if __name__ == "__main__":
+#     repozytorium = RepozytoriumSesjiTreningowych()
+#
+#     print("SESJE Z TONAZEM POWYŻEJ 2000 KG")
+#     treningi_powyzej_progu = repozytorium.pobierz_treningi_z_tonazem_powyzej_2000kg()
+#     if treningi_powyzej_progu:
+#         for trening in treningi_powyzej_progu:
+#             print(trening)
+#     else:
+#         print("Brak pasujących sesji.")
 
 
