@@ -249,6 +249,9 @@ są chronione przez `threading.Lock`, a `threading.Event` pozwala przerwać
 oczekiwanie. Po ukończeniu worker wkłada alert do kolejki i przekazuje parę
 data/czas przez kolejkę ukończonych interwałów. `main.py` odbiera te dane i
 zapisuje je do tabeli `rest_intervals`; przerwane odliczanie nie jest zapisywane.
+W trakcie odliczania wątek wyświetla samą liczbę pozostałych sekund co około
+dwie sekundy. Gdy do końca zostaje najwyżej 10 sekund, wyświetla jednorazowe
+powiadomienie; po zakończeniu pokazuje osobny alert.
 Podsumowanie dnia pokazuje przerwy dla wybranej daty, a tygodniowe — ich liczbę
 i łączny czas z SQLite.
 
@@ -287,6 +290,10 @@ flowchart LR
 Zdarzenie końca przerwy jest obsłużone i zliczane przez `SessionLogger` jako
 sygnał treningowy, ale samo nie tworzy ćwiczenia w bazie. Do `exercises`
 zapisują się poprawne serie przesłane z CLI.
+Podczas odliczania `IntervalTimerWorker` aktualizuje pozostały czas w tle,
+wyświetla jego wartość liczbową co około dwie sekundy, a przy ostatnich
+10 sekundach publikuje jednorazowy alert. Te komunikaty są niezależne od
+zdarzenia końca interwału przekazywanego do potoku.
 
 ### Walidacja, ograniczona kolejka i zapis
 
