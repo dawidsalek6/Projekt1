@@ -335,14 +335,15 @@ def wyswietl_podsumowanie_dnia():
     print(f"   Tłuszcze: {suma_tluszczu:.1f} / {cele.get('tluszcze', 0)} g")
     print(f"   Kalorie: {suma_kcal:.1f} / {cele.get('kalorie', 0)} kcal")
 
+    przerwy = RepozytoriumSesjiTreningowych().pobierz_przerwy(data_wybrana, data_wybrana)
     print("\nCZAS PRZERW (STOPER):")
-    if not PRZERWY:
-        print("   Brak zarejestrowanych przerw w tej sesji.")
+    if not przerwy:
+        print("   Brak zapisanych przerw w wybranym dniu.")
     else:
-        suma_sekund = sum(p["czas_sekundy"] for p in PRZERWY)
-        for p in PRZERWY:
+        suma_sekund = sum(p["czas_sekundy"] for p in przerwy)
+        for p in przerwy:
             print(
-                f"   {p['etykieta']}: "
+                f"   {p['data']}: "
                 f"{p['czas_sekundy'] // 60} min "
                 f"{p['czas_sekundy'] % 60} sek"
             )
@@ -371,6 +372,9 @@ def wyswietl_podsumowanie_tygodnia():
     posilki = [
         m for m in wczytaj_posilki() if w_okresie(m)
     ]
+    przerwy = RepozytoriumSesjiTreningowych().pobierz_przerwy(
+        poczatek.isoformat(), koniec.isoformat()
+    )
 
     suma_objetosci = sum(
         t["serie"] * t["powtorzenia"] * t["ciezar_kg"]
@@ -409,6 +413,11 @@ def wyswietl_podsumowanie_tygodnia():
     print(f"   Węglowodany łącznie: {suma_wegli:.1f} g")
     print(f"   Tłuszcze łącznie: {suma_tluszczu:.1f} g")
     print(f"   Kalorie łącznie: {suma_kcal:.1f} kcal")
+
+    suma_przerw = sum(p["czas_sekundy"] for p in przerwy)
+    print("\nPRZERWY:")
+    print(f"   Liczba ukończonych przerw: {len(przerwy)}")
+    print(f"   Łączny czas: {suma_przerw} s")
 
     print("\nŚREDNIA DZIENNA (7 DNI):")
     print(f"   Białko: {suma_bialka / 7:.1f} g")

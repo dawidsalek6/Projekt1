@@ -589,15 +589,5 @@ def pobierz_profil_uzytkownika() -> dict[str, Any]:
     }}
 
 
-# if __name__ == "__main__":
-#     repozytorium = RepozytoriumSesjiTreningowych()
-#
-#     print("SESJE Z TONAZEM POWYŻEJ 2000 KG")
-#     treningi_powyzej_progu = repozytorium.pobierz_treningi_z_tonazem_powyzej_2000kg()
-#     if treningi_powyzej_progu:
-#         for trening in treningi_powyzej_progu:
-#             print(trening)
-#     else:
-#         print("Brak pasujących sesji.")
 
 

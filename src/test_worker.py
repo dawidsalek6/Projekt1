@@ -25,13 +25,15 @@ class IntervalTimerWorkerTests(unittest.TestCase):
         try:
             deadline = time.monotonic() + 2.0
             alerts = []
-            while time.monotonic() < deadline and not alerts:
-                alerts = worker.drain_alerts()
-                if not alerts:
+            while time.monotonic() < deadline and not any(
+                "Przerwa zakończona" in alert for alert in alerts
+            ):
+                alerts.extend(worker.drain_alerts())
+                if not any("Przerwa zakończona" in alert for alert in alerts):
                     threading.Event().wait(0.01)
 
-            self.assertEqual(len(alerts), 1)
-            self.assertIn("Przerwa zakończona", alerts[0])
+            self.assertTrue(any("pozostało około 1 sekund" in alert for alert in alerts))
+            self.assertTrue(any("Przerwa zakończona" in alert for alert in alerts))
             self.assertEqual(worker.get_status(), "Zakończony")
         finally:
             worker.stop()

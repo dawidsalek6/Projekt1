@@ -1,6 +1,7 @@
 from validators import getIntInput
-from database import RepozytoriumSesjiTreningowych, inicjalizuj_baze
+from database import DOMYSLNA_SCIEZKA_BAZY, RepozytoriumSesjiTreningowych, inicjalizuj_baze
 from worker import IntervalTimerWorker
+from pipeline import SessionLogger
 from services import (
     dodaj_wpis_treningowy,
     dodaj_wpis_makroskladnikow,
@@ -23,14 +24,19 @@ def print_menu():
     print("7. Wyświetl podsumowanie tygodnia")
     print("8. Wyszukaj ćwiczenia (nazwa, daty, ciężar)")
     print("9. Raport tonażu sesji")
+    print("10. Pokaż bilans potoku zapisu")
     print("0. Wyjście z programu")
     print("-" * 50)
 
 
-def handle_menu_choice(choice: int, timer_worker: IntervalTimerWorker | None = None) -> bool:
+def handle_menu_choice(
+    choice: int,
+    timer_worker: IntervalTimerWorker | None = None,
+    session_logger: SessionLogger | None = None,
+) -> bool:
     match choice:
         case 1:
-            dodaj_wpis_treningowy()
+            dodaj_wpis_treningowy(session_logger)
         case 2:
             dodaj_wpis_makroskladnikow()
         case 3:
@@ -63,15 +69,31 @@ def handle_menu_choice(choice: int, timer_worker: IntervalTimerWorker | None = N
             wyszukaj_cwiczenia()
         case 9:
             wyswietl_raport_tonazu()
+        case 10:
+            if session_logger is not None:
+                bilans = session_logger.snapshot()
+                print(
+                    f"\nBilans serii: zgłoszone={bilans['zgloszone']}, "
+                    f"zapisane={bilans['zapisane']}, odrzucone={bilans['odrzucone']}, "
+                    f"oczekujące={bilans['oczekujace']}"
+                )
+                print(
+                    f"Zdarzenia stopera: {bilans['zdarzenia_stopera']} | "
+                    f"błędy: {bilans['bledy']} | konsument aktywny: "
+                    f"{'tak' if session_logger.is_alive() else 'nie'}"
+                )
         case 0:
             print("Dziękujemy za skorzystanie z programu! Do zobaczenia.")
             return False
         case _:
-            print("Nieprawidłowa opcja! Wybierz cyfrę z zakresu 0-9.")
+            print("Nieprawidłowa opcja! Wybierz cyfrę z zakresu 0-10.")
     return True
 
 
-def przetworz_zdarzenia_stopera(timer_worker: IntervalTimerWorker) -> None:
+def przetworz_zdarzenia_stopera(
+    timer_worker: IntervalTimerWorker,
+    session_logger: SessionLogger | None = None,
+) -> None:
     timer_worker.drain_alerts()
     for data_przerwy, czas_sekundy in timer_worker.drain_completed_intervals():
         try:
@@ -79,24 +101,31 @@ def przetworz_zdarzenia_stopera(timer_worker: IntervalTimerWorker) -> None:
             print(f"Zapisano przerwę: {czas_sekundy} s ({data_przerwy}).")
         except Exception as error:
             print(f"Nie udało się zapisać przerwy: {error}")
+    if session_logger is not None:
+        for alert in session_logger.drain_alerts():
+            print(f"\nALERT POTOKU: {alert}")
 
 
 def main():
     inicjalizuj_baze()
+    session_logger = SessionLogger(DOMYSLNA_SCIEZKA_BAZY)
+    session_logger.start()
     timer_worker = IntervalTimerWorker(
-        on_alert=lambda alert: print(f"\nPOWIADOMIENIE: {alert}")
+        on_alert=lambda alert: print(f"\nPOWIADOMIENIE: {alert}"),
+        on_completed=session_logger.submit_timer_completed,
     )
     running = True
     try:
         while running:
-            przetworz_zdarzenia_stopera(timer_worker)
+            przetworz_zdarzenia_stopera(timer_worker, session_logger)
             print_menu()
-            user_choice = getIntInput("Wybierz opcję [0-9]: ", min_val=0, max_val=9)
-            przetworz_zdarzenia_stopera(timer_worker)
-            running = handle_menu_choice(user_choice, timer_worker)
+            user_choice = getIntInput("Wybierz opcję [0-10]: ", min_val=0, max_val=10)
+            przetworz_zdarzenia_stopera(timer_worker, session_logger)
+            running = handle_menu_choice(user_choice, timer_worker, session_logger)
     finally:
         timer_worker.stop()
-        przetworz_zdarzenia_stopera(timer_worker)
+        przetworz_zdarzenia_stopera(timer_worker, session_logger)
+        session_logger.shutdown()
 
 
 if __name__ == "__main__":

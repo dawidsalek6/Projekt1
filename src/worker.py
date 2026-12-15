@@ -13,7 +13,11 @@ from collections.abc import Callable
 class IntervalTimerWorker:
 
 
-    def __init__(self, on_alert: Callable[[str], None] | None = None) -> None:
+    def __init__(
+        self,
+        on_alert: Callable[[str], None] | None = None,
+        on_completed: Callable[[], bool] | None = None,
+    ) -> None:
         self._lock = threading.Lock()
         self._alerts: queue.Queue[str] = queue.Queue()
         self._completed_intervals: queue.Queue[tuple[str, int]] = queue.Queue()
@@ -23,6 +27,8 @@ class IntervalTimerWorker:
         self._status = "Bezczynny"
         self._shutdown = False
         self._on_alert = on_alert
+        self._on_completed = on_completed
+        self.licznik = 0
 
     def start(self, seconds: int) -> None:
 
@@ -62,12 +68,35 @@ class IntervalTimerWorker:
         self, seconds: int, cancel_event: threading.Event, data_przerwy: str
     ) -> None:
         deadline = time.monotonic() + seconds
+        next_status_update = time.monotonic() + 2
+        ten_second_alert_sent = False
         while True:
-            remaining = max(0, math.ceil(deadline - time.monotonic()))
+            now = time.monotonic()
+            remaining = max(0, math.ceil(deadline - now))
             with self._lock:
                 if self._cancel_event is not cancel_event:
                     return
                 self._remaining_seconds = remaining
+                show_status = remaining > 0 and now >= next_status_update
+                if show_status:
+                    next_status_update = now + 2
+                if 0 < remaining <= 10 and not ten_second_alert_sent:
+                    ten_second_alert_sent = True
+                    alert = f"Do końca stopera pozostało około {remaining} sekund."
+                    self._alerts.put(alert)
+                    on_alert = self._on_alert
+                else:
+                    alert = None
+                    on_alert = None
+
+            if show_status:
+                print(remaining)
+
+            if alert is not None and on_alert is not None:
+                try:
+                    on_alert(alert)
+                except Exception as error:
+                    self._alerts.put(f"Nie udało się wyświetlić alertu stopera: {error}")
 
             if remaining == 0:
                 alert = "Przerwa zakończona. Możesz wykonać następną serię."
@@ -77,10 +106,21 @@ class IntervalTimerWorker:
                         self._alerts.put(alert)
                         self._completed_intervals.put((data_przerwy, seconds))
                         on_alert = self._on_alert
+                        on_completed = self._on_completed
                     else:
                         on_alert = None
+                        on_completed = None
                 if on_alert is not None:
-                    on_alert(alert)
+                    try:
+                        on_alert(alert)
+                    except Exception as error:
+                        self._alerts.put(f"Nie udało się wyświetlić alertu stopera: {error}")
+                if on_completed is not None:
+                    try:
+                        if not on_completed():
+                            self._alerts.put("Nie udało się przekazać zdarzenia stopera do potoku.")
+                    except Exception as error:
+                        self._alerts.put(f"Błąd przekazywania zdarzenia stopera: {error}")
                 return
 
             if cancel_event.wait(timeout=min(0.1, remaining)):

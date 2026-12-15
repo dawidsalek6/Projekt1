@@ -276,5 +276,3 @@ class WorkoutSessionManager:
 
 WorkoutSession = WorkoutSessionManager
 
-rro = StrengthExercise(1, "Przysiad", 3, 10, 40.0)
-print(rro)

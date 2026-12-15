@@ -244,10 +244,13 @@ na stanowisku podczas zajęć i nie są częścią automatycznego testu repozyto
 
 ### Stoper przerwy w tle
 
-Menu udostępnia jeden nieblokujący stoper. Po ukończeniu odliczania zdarzenie
-trafia do tabeli `rest_intervals` w SQLite. Przerwane odliczanie nie jest
-zapisywane. Podsumowanie dnia pokazuje każde ukończone odliczanie i sumę czasu,
-a podsumowanie tygodnia pokazuje liczbę przerw oraz ich łączny czas.
+`IntervalTimerWorker` odlicza przerwę w osobnym wątku. Status i pozostały czas
+są chronione przez `threading.Lock`, a `threading.Event` pozwala przerwać
+oczekiwanie. Po ukończeniu worker wkłada alert do kolejki i przekazuje parę
+data/czas przez kolejkę ukończonych interwałów. `main.py` odbiera te dane i
+zapisuje je do tabeli `rest_intervals`; przerwane odliczanie nie jest zapisywane.
+Podsumowanie dnia pokazuje przerwy dla wybranej daty, a tygodniowe — ich liczbę
+i łączny czas z SQLite.
 
 ### Bezpieczeństwo zapytań i analityka SQL
 
@@ -262,5 +265,64 @@ dzienne zestawienia treningów i posiłków przez `JOIN`. Ćwiczenia i posiłki 
 agregowane przed połączeniem, aby uniknąć zwielokrotnienia sum przy relacji
 wiele-do-wielu powstałej z łączenia obu kolekcji po dacie. Filtr dat jest
 parametryzowany.
+
+---
+
+## 8. Zadanie 5.2 — potok producent-konsument FitTrack Pro (zespół 2)
+
+Potok wykorzystuje istniejący `IntervalTimerWorker` i zapisuje serie w tabeli
+`exercises`. Producentami są rejestracja serii w CLI oraz zdarzenie ukończenia
+przerwy z wątku stopera. Oba wysyłają zdarzenia do kolejki `Queue(maxsize=20)`,
+a pojedynczy `SessionLogger` jest jej konsumentem i wątkiem zapisującym.
+
+```mermaid
+flowchart LR
+    CLI[CLI: rejestracja serii] --> Q[Queue maxsize=20]
+    Timer[IntervalTimerWorker: koniec przerwy] --> Q
+    Q --> Logger[SessionLogger: walidacja i konsument]
+    Logger -->|serie, paczki executemany| DB[(SQLite: exercises)]
+    Logger --> Alerts[Queue alertów]
+```
+
+Zdarzenie końca przerwy jest obsłużone i zliczane przez `SessionLogger` jako
+sygnał treningowy, ale samo nie tworzy ćwiczenia w bazie. Do `exercises`
+zapisują się poprawne serie przesłane z CLI.
+
+### Walidacja, ograniczona kolejka i zapis
+
+Kolejka ma ograniczoną pojemność. `submit_set()` obsługuje `queue.Full` i
+odkłada alert, jeśli nie może przyjąć serii. Konsument waliduje każde zdarzenie
+osobno: odrzuca m.in. ujemny ciężar, zero powtórzeń, pustą nazwę i niepoprawną
+datę. Wyjątek przy jednym zdarzeniu zwiększa licznik błędów pod blokadą i nie
+zatrzymuje pracy wątku. `task_done()` działa w bloku `finally`.
+
+Wątek `SessionLogger` otwiera własne połączenie SQLite z `timeout=5.0` i trybem
+WAL. Serie grupuje w paczki, które zapisuje parametryzowanym
+`executemany()` wewnątrz `with connection:`. Paczka jest zapisywana po osiągnięciu
+konfigurowanego rozmiaru, po krótkiej bezczynności albo podczas zamykania.
+
+### Kolejność zamykania i bilans
+
+Przy wyjściu `main.py` najpierw zatrzymuje `IntervalTimerWorker`, następnie
+odbiera i zapisuje ukończone przerwy, a potem wywołuje
+`SessionLogger.shutdown()`. Potok dodaje wartownika `_STOP` na koniec kolejki,
+czeka na obsłużenie wszystkich zadań przez `Queue.join()` i dołącza wątek
+zapisujący. Opcja 10 CLI wyświetla liczbę zgłoszonych, zapisanych, odrzuconych
+i oczekujących serii, liczbę zdarzeń stopera oraz stan konsumenta.
+
+### Autotesty bramki
+
+Z katalogu `src` uruchamia się:
+
+```text
+python test_worker.py
+python test_pipeline.py
+```
+
+`test_worker.py`: 4 testy przechodzą — start wątku, alert, równoczesny odczyt
+stanu i szybkie zatrzymanie. `test_pipeline.py`: 3 testy przechodzą — bilans
+serii w bazie, odrzucanie błędnych danych z alertem oraz obsługa pełnej kolejki
+i opróżnienie bufora. Regresja `test_database.py` przechodzi 9 testów. Sprawdzenie
+składni zmienionych modułów również zakończyło się powodzeniem.
 
 

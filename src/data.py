@@ -10,3 +10,8 @@ MAKROSKLADNIKI = [
     {"id": 3, "nazwa_posilku": "Serek wiejski", "bialko_g": 20.0, "weglowodany_g": 5.0, "tluszcz_g": 9.0,
      "kcal": 181.0},
 ]
+PRZERWY = []
+AKTYWNY_STOPER = {
+    "czy_dziala": False,
+    "czas_startu": None,
+}
