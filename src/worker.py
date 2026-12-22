@@ -1,5 +1,3 @@
-"""Wątek roboczy nieblokującego stopera przerw treningowych."""
-
 from __future__ import annotations
 
 import math
@@ -28,7 +26,6 @@ class IntervalTimerWorker:
         self._shutdown = False
         self._on_alert = on_alert
         self._on_completed = on_completed
-        self.licznik = 0
 
     def start(self, seconds: int) -> None:
 
@@ -68,33 +65,25 @@ class IntervalTimerWorker:
         self, seconds: int, cancel_event: threading.Event, data_przerwy: str
     ) -> None:
         deadline = time.monotonic() + seconds
-        next_status_update = time.monotonic() + 2
         ten_second_alert_sent = False
         while True:
-            now = time.monotonic()
-            remaining = max(0, math.ceil(deadline - now))
+            remaining = max(0, math.ceil(deadline - time.monotonic()))
             with self._lock:
                 if self._cancel_event is not cancel_event:
                     return
                 self._remaining_seconds = remaining
-                show_status = remaining > 0 and now >= next_status_update
-                if show_status:
-                    next_status_update = now + 2
                 if 0 < remaining <= 10 and not ten_second_alert_sent:
                     ten_second_alert_sent = True
                     alert = f"Do końca stopera pozostało około {remaining} sekund."
                     self._alerts.put(alert)
-                    on_alert = self._on_alert
+                    alert_callback = self._on_alert
                 else:
                     alert = None
-                    on_alert = None
+                    alert_callback = None
 
-            if show_status:
-                print(remaining)
-
-            if alert is not None and on_alert is not None:
+            if alert is not None and alert_callback is not None:
                 try:
-                    on_alert(alert)
+                    alert_callback(alert)
                 except Exception as error:
                     self._alerts.put(f"Nie udało się wyświetlić alertu stopera: {error}")
 

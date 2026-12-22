@@ -1,8 +1,10 @@
 # Plik wykluczeń
 
 .venv/
+.uv-cache/
 .idea/
 __pycache__/
+.pytest_cache/
 src/data/fittrack.db
 src/data/fittrack.db-shm
 src/data/fittrack.db-wal

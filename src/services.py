@@ -335,8 +335,8 @@ def wyswietl_podsumowanie_dnia():
     print(f"   Tłuszcze: {suma_tluszczu:.1f} / {cele.get('tluszcze', 0)} g")
     print(f"   Kalorie: {suma_kcal:.1f} / {cele.get('kalorie', 0)} kcal")
 
-    przerwy = RepozytoriumSesjiTreningowych().pobierz_przerwy(data_wybrana, data_wybrana)
     print("\nCZAS PRZERW (STOPER):")
+    przerwy = RepozytoriumSesjiTreningowych().pobierz_przerwy(data_wybrana, data_wybrana)
     if not przerwy:
         print("   Brak zapisanych przerw w wybranym dniu.")
     else:

@@ -48,7 +48,7 @@ class SessionLogger:
         self._errors = 0
 
     def start(self) -> None:
-        """Uruchamia pojedynczy wątek będący konsumentem i zapisującym."""
+        """Uruchamia pojedynczy wątek zapisujący serie do bazy."""
         with self._lock:
             if self._started or self._shutdown:
                 raise RuntimeError("Potok można uruchomić tylko raz.")
@@ -69,7 +69,7 @@ class SessionLogger:
         weight_kg: Any,
         date_str: Any | None = None,
     ) -> bool:
-        """Przyjmuje serię z CLI; sprawdzenie danych wykonuje konsument."""
+        """Przyjmuje serię z CLI; walidację i zapis wykonuje konsument."""
         with self._lock:
             self._offered_sets += 1
             available = self._started and not self._shutdown

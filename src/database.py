@@ -72,6 +72,11 @@ CREATE TABLE IF NOT EXISTS rest_intervals (
     duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0)
 );
 
+CREATE TABLE IF NOT EXISTS body_mass_history (
+    entry_date TEXT PRIMARY KEY,
+    mass_kg REAL NOT NULL CHECK (mass_kg > 0)
+);
+
 CREATE TABLE IF NOT EXISTS user_profile (
     profile_id INTEGER PRIMARY KEY CHECK (profile_id = 1),
     calories_goal REAL NOT NULL CHECK (calories_goal >= 0),
@@ -402,21 +407,51 @@ class RepozytoriumSesjiTreningowych:
     def pobierz_wszystkie(self) -> list[WorkoutSessionManager]:
         with self.baza.polaczenie() as polaczenie:
             sesje_nadrzedne = polaczenie.execute(
-                "SELECT session_id, date_str FROM workout_sessions ORDER BY date_str"
+                "SELECT session_id, date_str FROM workout_sessions ORDER BY date_str, session_id"
             ).fetchall()
-            sesje = []
-            for rodzic in sesje_nadrzedne:
-                wiersze = polaczenie.execute(
-                    """SELECT exercise_id, exercise_type AS type, name, sets, reps,
-                       weight_kg AS load_kg, duration_min, distance_km, heart_rate_bpm
-                       FROM exercises WHERE session_id = ? ORDER BY exercise_id""",
-                    (rodzic["session_id"],),
-                ).fetchall()
-                cwiczenia = [Exercise.from_dict(dict(wiersz)) for wiersz in wiersze]
-                sesje.append(WorkoutSessionManager(
-                    int(rodzic["session_id"]), rodzic["date_str"], cwiczenia
-                ))
-            return sesje
+            wiersze = polaczenie.execute(
+                """SELECT exercise_id, session_id, exercise_type AS type, name, sets, reps,
+                   weight_kg AS load_kg, duration_min, distance_km, heart_rate_bpm
+                   FROM exercises ORDER BY exercise_id"""
+            ).fetchall()
+            wedlug_sesji: dict[int, list[Exercise]] = {}
+            for wiersz in wiersze:
+                wedlug_sesji.setdefault(wiersz["session_id"], []).append(
+                    Exercise.from_dict(dict(wiersz))
+                )
+            return [
+                WorkoutSessionManager(int(s["session_id"]), s["date_str"],
+                                      wedlug_sesji.get(s["session_id"], []))
+                for s in sesje_nadrzedne
+            ]
+
+    def zapisz_mase(self, data: str, masa_kg: float) -> None:
+        from datetime import date
+        import math
+
+        date.fromisoformat(data)
+        if isinstance(masa_kg, bool) or not math.isfinite(masa_kg) or masa_kg <= 0:
+            raise ValueError("Masa musi być dodatnią, skończoną liczbą.")
+        with self.baza.polaczenie() as polaczenie:
+            polaczenie.execute(
+                """INSERT INTO body_mass_history (entry_date, mass_kg) VALUES (?, ?)
+                   ON CONFLICT(entry_date) DO UPDATE SET mass_kg = excluded.mass_kg""",
+                (data, masa_kg),
+            )
+
+    def pobierz_agregacje_progresu(self) -> tuple[dict, dict]:
+        from agregacja import agreguj_historie
+
+        with self.baza.polaczenie() as polaczenie:
+            treningi = polaczenie.execute(
+                """SELECT s.date_str, e.name, e.weight_kg FROM exercises e
+                   JOIN workout_sessions s ON s.session_id = e.session_id
+                   WHERE e.exercise_type = 'strength' ORDER BY s.date_str, e.exercise_id"""
+            )
+            pomiary = polaczenie.execute(
+                "SELECT entry_date, mass_kg FROM body_mass_history ORDER BY entry_date"
+            )
+            return agreguj_historie(treningi, pomiary)
 
     def pobierz_treningi(self) -> list[dict[str, Any]]:
         with self.baza.polaczenie() as polaczenie:

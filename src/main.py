@@ -25,6 +25,8 @@ def print_menu():
     print("8. Wyszukaj ćwiczenia (nazwa, daty, ciężar)")
     print("9. Raport tonażu sesji")
     print("10. Pokaż bilans potoku zapisu")
+    print("11. Zapisz masę ciała")
+    print("12. Pokaż progres i historię masy")
     print("0. Wyjście z programu")
     print("-" * 50)
 
@@ -82,11 +84,25 @@ def handle_menu_choice(
                     f"błędy: {bilans['bledy']} | konsument aktywny: "
                     f"{'tak' if session_logger.is_alive() else 'nie'}"
                 )
+        case 11:
+            from services import pobierz_date
+            from validators import getFloatInput
+
+            dzien = pobierz_date().isoformat()
+            masa = getFloatInput("Masa ciała (kg): ", min_val=0.1, max_val=1000)
+            RepozytoriumSesjiTreningowych().zapisz_mase(dzien, masa)
+            print("Zapisano masę ciała.")
+        case 12:
+            progres, historia = RepozytoriumSesjiTreningowych().pobierz_agregacje_progresu()
+            for nazwa, (pierwszy, ostatni, rekord) in progres.items():
+                print(f"{nazwa}: {pierwszy} → {ostatni} kg, rekord {rekord} kg")
+            for dzien, masa in historia.items():
+                print(f"{dzien}: masa {masa} kg")
         case 0:
             print("Dziękujemy za skorzystanie z programu! Do zobaczenia.")
             return False
         case _:
-            print("Nieprawidłowa opcja! Wybierz cyfrę z zakresu 0-10.")
+            print("Nieprawidłowa opcja! Wybierz liczbę z zakresu 0-12.")
     return True
 
 
@@ -119,7 +135,7 @@ def main():
         while running:
             przetworz_zdarzenia_stopera(timer_worker, session_logger)
             print_menu()
-            user_choice = getIntInput("Wybierz opcję [0-10]: ", min_val=0, max_val=10)
+            user_choice = getIntInput("Wybierz opcję [0-12]: ", min_val=0, max_val=12)
             przetworz_zdarzenia_stopera(timer_worker, session_logger)
             running = handle_menu_choice(user_choice, timer_worker, session_logger)
     finally:
@@ -130,4 +146,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
