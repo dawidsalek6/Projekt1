@@ -66,7 +66,7 @@ classDiagram
 | `validators.py` | Walidacja liczb i niepustych napisów wpisywanych w konsoli. |
 | `data.py` | Dane przykładowe aplikacji. |
 | `worker.py` | Odliczanie przerwy w tle, informacja o pozostałym czasie i kolejka ukończonych odliczań. |
-| `test_manager.py` | Testy kontraktu abstrakcyjnego, podklas, menedżera, JSON, repozytorium i wartości brzegowych. |
+| `tests/` | Testy modeli, bazy, stopera i potoku oraz wspólne fikstury w `conftest.py`. |
 | `data/workouts.csv`, `data/nutrition.csv` | Pliki źródłowe z poprzedniej wersji, jednorazowo importowane do SQLite. |
 | `data/user_profile.json` | Źródło jednorazowego importu profilu i dziennych celów. |
 | `data/workout_sessions.json` | Źródło jednorazowej migracji sesji; po poprawnym imporcie archiwizowane jako `.json.bak`. |
@@ -113,13 +113,14 @@ Rozwiązanie łączy abstrakcję, dziedziczenie, polimorfizm i kompozycję. Regu
 
 ## 4. Weryfikacja i wyniki testów
 
-Testy uruchamia się z katalogu `src`:
+Aktualny zestaw uruchamia się z katalogu `src` po instalacji pytest.
 
 ```text
-python test_manager.py
+python -m pip install -r requirements-dev.txt
+python -m pytest -v
 ```
 
-Weryfikacja w środowisku projektu zakończyła się powodzeniem: wszystkie 6 grup testów przeszło.
+Poniższa tabela opisuje scenariusze z wcześniejszej wersji testów modeli.
 
 | Nr | Scenariusz | Sprawdzany wynik |
 | --- | --- | --- |
@@ -130,7 +131,7 @@ Weryfikacja w środowisku projektu zakończyła się powodzeniem: wszystkie 6 gr
 | 5 | Repozytorium sesji | Zapis, odczyt i usunięcie sesji w repozytorium zachowują strukturę agregatu. |
 | 6 | Dane brzegowe | Niepoprawne serie, powtórzenia, obciążenie, czas, dystans i tętno są odrzucane. |
 
-Przykładowe wyjście skryptu:
+Przykładowe wyjście wcześniejszego skryptu:
 
 ```text
 TEST 1 - test_kontrakt_abstrakcyjny_i_podklasy: OK
@@ -184,7 +185,7 @@ transakcji. Klasa repozytorium w `database.py` hermetyzuje SQL, a
 `sqlite3.Row` i `Exercise.from_dict()` odtwarzają polimorficzne obiekty.
 `storage.py` zachowuje dotychczasowy kształt słowników używany przez usługi.
 
-Autotesty formalnego punktu kontrolnego znajdują się w `test_database.py`.
+Autotesty formalnego punktu kontrolnego znajdują się w `tests/test_database.py`.
 Sprawdzają odrzucenie osieroconego klucza obcego (`IntegrityError`), zapis i
 odczyt agregatu, kaskadowe usuwanie oraz migrację JSON i archiwizację źródła.
 
@@ -235,10 +236,10 @@ odrzucenie niezaufanej kolumny sortowania, raport `JOIN`/`GROUP BY`/`HAVING`,
 `ROLLBACK` po błędzie `CHECK`. Uruchomienie:
 
 ```text
-python test_database.py
+python -m pytest -v tests/test_database.py
 ```
 
-Wszystkie 9 testów bazy danych zakończyło się powodzeniem. Prezentacja
+We wcześniejszym uruchomieniu wszystkie 9 testów bazy danych zakończyło się powodzeniem. Prezentacja
 zapowiada ponadto kontrolę ustną i Live-Patching; są to czynności wykonywane
 na stanowisku podczas zajęć i nie są częścią automatycznego testu repozytorium.
 
@@ -319,17 +320,86 @@ i oczekujących serii, liczbę zdarzeń stopera oraz stan konsumenta.
 
 ### Autotesty bramki
 
-Z katalogu `src` uruchamia się:
+Testy stopera i potoku znajdują się obecnie w `tests/test_worker.py` oraz
+`tests/test_pipeline.py`. Testy bazy są w `tests/test_database.py`.
+Uruchomienie całego zestawu z katalogu `src` wymaga pakietu pytest.
 
 ```text
-python test_worker.py
-python test_pipeline.py
+python -m pip install -r requirements-dev.txt
+python -m pytest -v
 ```
 
-`test_worker.py`: 4 testy przechodzą — start wątku, alert, równoczesny odczyt
-stanu i szybkie zatrzymanie. `test_pipeline.py`: 3 testy przechodzą — bilans
-serii w bazie, odrzucanie błędnych danych z alertem oraz obsługa pełnej kolejki
-i opróżnienie bufora. Regresja `test_database.py` przechodzi 9 testów. Sprawdzenie
-składni zmienionych modułów również zakończyło się powodzeniem.
+W środowisku użytym do aktualizacji sprawozdania pytest nie był zainstalowany.
+Nie uzyskano więc aktualnego wyniku regresji całego zestawu.
+
+---
+
+## 9. Zadanie 6 — profilowanie i optymalizacja FitTrack Pro (zespół 2)
+
+### Zakres i stan projektu
+
+Zadanie obejmuje pomiar czasu, profilowanie, agregację w Pythonie, odczyt
+SQLite bez problemu N+1 oraz sprawdzenie równoważności wyników. Poniższe
+pomiary wykonano na tymczasowym prototypie z 5000 syntetycznych wpisów.
+Kod produkcyjny nie został w tej aktualizacji zmieniony.
+
+### Agregacja w Pythonie
+
+Wersja porównawcza wyznacza pary daty i nazwy ćwiczenia, a następnie dla
+każdej pary ponownie przeszukuje listę wpisów. Prototyp aktualizuje sumę
+tonaży w słowniku z kluczem `(data, nazwa)` podczas jednego przejścia.
+Wpis wnosi do sumy `serie * powtorzenia * ciezar_kg`. Złożoność agregacji
+wynosi średnio O(n). Obie wersje zwróciły identyczne słowniki.
+
+Dane wygenerowano przez `random.Random(42)`. Czasy są medianami trzech
+pomiarów `time.perf_counter()` na tym samym zbiorze. Wyniki zależą od sprzętu
+i obciążenia komputera.
+
+| Operacja | Przed | Prototyp po zmianie | Przyspieszenie |
+| --- | ---: | ---: | ---: |
+| Agregacja 5000 wpisów | 2055,534 ms | 1,039 ms | 1979,14× |
+| Odczyt 250 sesji i 5000 ćwiczeń | 95,707 ms | 33,491 ms | 2,86× |
+
+### Profil cProfile
+
+Profil wersji porównawczej agregacji wskazał wielokrotne sumowanie listy.
+Wybrane wiersze z `pstats` po sortowaniu według `cumtime` pochodzą z jednego
+profilowanego przebiegu.
+
+| Funkcja | ncalls | tottime | cumtime |
+| --- | ---: | ---: | ---: |
+| `slow` | 1 | 0,005 s | 1,634 s |
+| `sum` | 3919 | 0,005 s | 1,627 s |
+| generator w `slow` | 8919 | 1,622 s | 1,622 s |
+
+### SQLite i liczba zapytań
+
+`RepozytoriumSesjiTreningowych.pobierz_wszystkie()` pobiera sesje, a potem
+wykonuje osobny odczyt ćwiczeń dla każdej sesji. Prototyp pobrał sesje i
+ćwiczenia dwoma zapytaniami, po czym przypisał ćwiczenia do sesji za pomocą
+słownika. Porównanie słowników zwróconych przez oba odczyty potwierdziło
+zgodność danych w badanym zbiorze.
+
+| Odczyt | Liczba zapytań SELECT |
+| --- | ---: |
+| Obecne repozytorium | 251 |
+| Prototyp | 2 |
+
+Indeks `idx_exercises_session` na `exercises(session_id)` już istnieje
+w schemacie. W tymczasowej bazie sprawdzono plan
+`EXPLAIN QUERY PLAN SELECT * FROM exercises WHERE session_id = ?`.
+
+| Stan | Wynik planu |
+| --- | --- |
+| Z indeksem | `SEARCH exercises USING INDEX idx_exercises_session (session_id=?)` |
+| Bez indeksu | `SCAN exercises` |
+
+### Dalsza weryfikacja
+
+Do ukończenia pozostaje przeniesienie agregacji i odczytu do kodu projektu,
+dodanie `benchmark.py` oraz testów równoważności w pytest. Historia masy
+ciała nie ma obecnie osobnej tabeli w SQLite. Po wdrożeniu należy ponownie
+uruchomić `python -m pytest -v` i pomiary. Powyższe liczby opisują prototyp
+pomiarowy i nie stanowią wyniku regresji gotowej implementacji.
 
 
